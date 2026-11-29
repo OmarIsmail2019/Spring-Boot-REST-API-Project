@@ -1,17 +1,19 @@
 services:
   api:
     container_name: spring-api-container
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: omarismail507/spring_api:latest
     ports:
-      - "8080:8080"
+      - "8081:8080"
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/postgres?connectionTimeZone=UTC
+      DB_USERNAME: user
+      DB_PASSWORD: password
     depends_on:
       db:
         condition: service_healthy
-
     networks:
       - backend
+    restart: unless-stopped
 
   db:
     container_name: postgres-spring-boot
@@ -21,17 +23,18 @@ services:
       POSTGRES_PASSWORD: password
       POSTGRES_DB: postgres
     volumes:
-      - db:/var/lib/postgresql/data
+      - spring-db-data:/var/lib/postgresql/data
     ports:
       - "5332:5432"
     restart: unless-stopped
     networks:
       - backend
     healthcheck:
-      test: ["CMD-SHELL" , "pg_isready -U user -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -U user -d postgres"]
       interval: 10s
       timeout: 15s
-      retries: 5  
+      retries: 5
+
   prometheus:
     container_name: prometheus
     image: prom/prometheus:latest
@@ -41,24 +44,27 @@ services:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     networks:
       - backend
-    restart: unless-stopped    
+    restart: unless-stopped
+
   cadvisor:
     container_name: cadvisor
     image: gcr.io/cadvisor/cadvisor:latest
     ports:
-      - "8081:8080"
+      - "8082:8080"
     volumes:
       - /:/rootfs:ro
-      - /Users/macbookpro/.docker/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
     networks:
       - backend
-    restart: unless-stopped        
+    restart: unless-stopped
 
 networks:
   backend:
     driver: bridge
 
 volumes:
-  db:
+  spring-db-data:
+    external: true
