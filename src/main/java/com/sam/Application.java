@@ -18,6 +18,6 @@ public class Application {
 
     @GetMapping
     public String hello() {
-        return "Hello World Spring Boot Application";
+        return "Hello World Spring Boot Application After adding AWS SSM Deployment";
     }
 }
