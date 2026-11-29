@@ -1,43 +1,3 @@
-# name: Docker Compose CI
-
-# on:
-#   push:
-#     branches:
-#       - main
-#   pull_request:
-#     branches:
-#       - main
-
-# jobs:
-#   build-and-push:
-#     runs-on: ubuntu-latest
-
-#     steps:
-#       - name: Checkout code
-#         uses: actions/checkout@v6
-
-#       - name: Validate Docker Compose
-#         run: docker compose config
-
-#       - name: Build Docker Image
-#         run: docker build -t spring_api:${{ github.sha }} .
-
-#       - name: Login to Docker Hub
-#         if: github.event_name == 'push'
-#         uses: docker/login-action@v3
-#         with:
-#           username: ${{ secrets.DOCKERHUB_USERNAME }}
-#           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-#       - name: Push Docker Image
-#         if: github.event_name == 'push'
-#         run: |
-#           docker tag spring_api:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/spring_api:latest
-#           docker tag spring_api:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/spring_api:${{ github.sha }}
-#           docker push ${{ secrets.DOCKERHUB_USERNAME }}/spring_api:latest
-#           docker push ${{ secrets.DOCKERHUB_USERNAME }}/spring_api:${{ github.sha }}
-
-
 
 name: Docker Compose CI/CD
 
@@ -91,14 +51,34 @@ jobs:
     if: github.event_name == 'push'
 
     steps:
+      - name: Debug OIDC Claims
+        run: |
+          TOKEN_RESPONSE=$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.value')
+
+          echo "$TOKEN" | python3 -c '
+          import sys, json, base64
+          token = sys.stdin.read().strip()
+          payload = token.split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+          print(json.dumps({
+              "iss": claims.get("iss"),
+              "aud": claims.get("aud"),
+              "sub": claims.get("sub")
+          }, indent=2))
+          '
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Deploy using SSM
-        id: deploy
         run: |
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "i-05133b8ac334092e6" \
@@ -115,7 +95,7 @@ jobs:
               --command-id "$COMMAND_ID" \
               --instance-id "i-05133b8ac334092e6" \
               --query 'Status' \
-              --output text 2>/dev/null || echo "Pending")
+              --output text 2>/dev/null || true)
 
             echo "Deployment status: $STATUS"
 
@@ -137,24 +117,3 @@ jobs:
 
           echo "Timed out waiting for deployment"
           exit 1
-
-      - name: Debug OIDC Claims
-        run: |
-          TOKEN_RESPONSE=$(curl -sS \
-            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
-
-          TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.value')
-
-          echo "$TOKEN" | python3 -c '
-          import sys, json, base64
-          token = sys.stdin.read().strip()
-          payload = token.split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-          print(json.dumps({
-              "iss": claims.get("iss"),
-              "aud": claims.get("aud"),
-              "sub": claims.get("sub")
-          }, indent=2))
-          '
