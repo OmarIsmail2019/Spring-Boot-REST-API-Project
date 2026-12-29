@@ -3,15 +3,27 @@
 # Add steps that analyze code, save build artifacts, deploy, and more:
 # https://docs.microsoft.com/azure/devops/pipelines/languages/java
 
+
 trigger:
 - main
 
 pool:
-  vmImage: ubuntu-latest
+  vmImage: 'ubuntu-latest'
 
 steps:
+
+# 1. Verify Java and Maven
+- script: |
+    echo "Checking Java Version..."
+    java -version
+
+    echo "Checking Maven Version..."
+    mvn -version
+  displayName: 'Verify Java and Maven'
+
+# 2. Build and Run Tests
 - task: Maven@4
-  displayName: 'Build Spring Boot Application'
+  displayName: 'Build and Test Spring Boot'
   inputs:
     mavenPomFile: 'pom.xml'
     mavenOptions: '-Xmx3072m'
@@ -20,4 +32,26 @@ steps:
     jdkArchitectureOption: 'x64'
     publishJUnitResults: true
     testResultsFiles: '**/surefire-reports/TEST-*.xml'
-    goals: 'package'
+    goals: 'clean package'
+
+# 3. Display Test Reports if Build Fails
+- script: |
+    echo "Surefire Test Reports"
+
+    if [ -d "target/surefire-reports" ]; then
+      find target/surefire-reports -type f -maxdepth 1 -print
+      cat target/surefire-reports/*.txt || true
+    else
+      echo "Surefire reports directory not found."
+    fi
+  displayName: 'Show Test Failure Details'
+  condition: always()
+
+# 4. Publish Build Artifact
+- task: PublishBuildArtifacts@1
+  displayName: 'Publish Spring Boot JAR'
+  condition: succeeded()
+  inputs:
+    PathtoPublish: 'target'
+    ArtifactName: 'spring-boot-artifact'
+    publishLocation: 'Container'
